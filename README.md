@@ -50,7 +50,7 @@ export DUET="$PWD/scripts"
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
 | 让 Agent 从研究方向出发，主动找问题、查证据 | [安装 Skill](references/setup.md#安装-skill)。Agent 从 [SKILL.md](SKILL.md) 进入，按需读详细说明 |
-| 推敲基金立意、实验结论或审稿回复 | [科研判断](SKILL.md#什么值得做)和[实验证据](SKILL.md#从实验里能知道什么) |
+| 推敲研究选题、实验结论或审稿回复 | [科研判断](SKILL.md#什么值得做)和[实验证据](SKILL.md#从实验里能知道什么) |
 | 写论文、改初稿，安排正文和附录 | [写作与改稿](references/paper.md#写作与改稿) |
 | 从结果 JSON 生成表行和绘图数据，检查加粗、段长和 PDF 留白 | [论文与图表](references/paper.md)。[个人习惯](scripts/paper_style.py) 集中在一处修改 |
 | 找出读者第一次遇到未定义术语或看不懂图表的位置 | [逐段盲读](references/paper.md#逐段盲读)。普通小改只重读受影响的段落和衔接 |
