@@ -130,7 +130,7 @@ Other & 30\% \\\% visible % private
         report.parent.mkdir(parents=True)
         def log(seq):
             report.write_text("".join(json.dumps(dict(index=i, line=rows[i-1][0], labels=[],
-                model=blind.MODEL, session=s, note="read")) + "\n" for i, s in seq), encoding="utf-8")
+                model=blind.MODEL, session=s, claims=[], note="read")) + "\n" for i, s in seq), encoding="utf-8")
             return blind.records(report,rows)
         log([(1, "s")])
         with self.assertRaises(ValueError):
@@ -185,6 +185,165 @@ Other & 30\% \\\% visible % private
         self.assertEqual(list(blind.keys(a)), list(blind.keys(b)))
         c, _ = self.write(text + "\n\n" + fig.replace("71", "72"))
         self.assertEqual([i for i,(x,y) in enumerate(zip(blind.keys(b), blind.keys(c)),1) if x != y], [2,3])
+
+    def test_distant_references_depend_on_evidence_without_duplicate_delivery(self):
+        pic = self.tex.parent / "chart.png"
+        pic.write_bytes(b"before")
+        body = r"""See \cref{a,b}.
+
+Transition.
+
+Unrelated.
+
+As in \ref{a}.
+
+Transition.
+
+As in \ref{b}.
+\begin{table}\label{a} 71.\end{table}
+\begin{figure}\label{b}\includegraphics{chart.png}\end{figure}"""
+        rows, report = self.write(body)
+        self.assertEqual([row[2] for row in rows], [["a","b"], [], [], [], [], []])
+        index, ids, _, _ = blind.coverage(self.tex, rows, report)
+        index.parent.mkdir(parents=True, exist_ok=True)
+        index.write_text(json.dumps({key: dict(model="m", session="s", index=i+1, note="ok", claims=[],
+            labels=rows[i][2]) for i, key in enumerate(ids)}), encoding="utf-8")
+        def pending(text):
+            return blind.coverage(self.tex, *self.write(text))[-1]
+        self.assertEqual(pending(body), [])
+        self.assertEqual(pending(body.replace("71", "72")), [0, 1, 3, 4])
+        pic.write_bytes(b"after")
+        self.assertEqual(pending(body), [0, 1, 5])
+
+    def test_reader_claims_require_explicit_decision_and_local_quotes(self):
+        text = r"Body. Second.\begin{table}Table only.\end{table}"
+        self.assertEqual(blind.extract("ok\nNONE", text), ("ok", []))
+        self.assertEqual(blind.extract("ok\nCLAIM Body.\nCLAIM Second.", text),
+                         ("ok", ["Body.", "Second."]))
+        for response in ("ok", "ok\nCLAIM Invented.", "ok\nCLAIM Table only.",
+                         "ok\nNONE\nCLAIM Body.", "CLAIM Body.\nNONE"):
+            with self.assertRaises(ValueError):
+                blind.extract(response, text)
+
+    def test_blind_comparison_and_registry_only_changes(self):
+        root = self.tex.parent
+        manifest = root / "duet-paper.json"
+        self.tex = root / "paper" / "main.tex"
+        self.tex.parent.mkdir()
+        self.write("Earlier.\n\nFirst result. Second\nresult.")
+        def register(file, quote):
+            spec = dict(file=file, quote=quote, evidence=["private.json"])
+            manifest.write_text(json.dumps({"$claims": {"secret-id": spec}}), encoding="utf-8")
+        register("other.tex", "First result. Second result.")
+        with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn",
+                side_effect=[("s", "ok\nNONE"), ("s", "ok\nCLAIM First result.\nCLAIM Second result.")]) as turn:
+            with self.assertRaisesRegex(SystemExit, "unregistered"):
+                blind.run(self.tex)
+            self.assertEqual(turn.call_count, 2)
+            for call in turn.call_args_list:
+                for hidden in ("secret-id", "private.json", "other.tex"):
+                    self.assertNotIn(hidden, call.args[2])
+        with patch.object(blind, "read", side_effect=AssertionError("unexpected reread")):
+            self.assertEqual(len(blind.check(self.tex)), 2)
+            register("paper/main.tex", "First result.")
+            self.assertEqual(len(blind.check(self.tex)), 1)
+            with self.assertRaisesRegex(SystemExit, "Second result"):
+                blind.run(self.tex)
+            register("paper/main.tex", "First result. Second result.")
+            blind.run(self.tex)
+            self.assertFalse(blind.check(self.tex))
+            manifest.unlink()
+            self.assertEqual(len(blind.check(self.tex)), 2)
+
+    def test_display_name_change_invalidates_evidence(self):
+        for suffix in ('{}', '2'):
+            with self.subTest(suffix=suffix):
+                self.check_display_name_change(suffix)
+
+    def check_display_name_change(self, suffix):
+        macro = r"\newcommand{\Name}{\textup{Alpha}}"
+        sentence = r"\Name" + suffix + " leads."
+        self.tex.write_text(macro + "\n\n" + r"\section{Results}" + sentence, encoding="utf-8")
+        before = blind.plan(self.tex)[1]
+        spec = dict(file="main.tex", quote=sentence, evidence=["data.json"], check="test.py")
+        files = {"data.json": "{}", "test.py": "def check(item): return True"}
+        def read(path):
+            return blind.paper_data.local(self.tex) if path == "main.tex" else files[path]
+        blind.paper_claims.check({"lead": spec}, read, verify=True)
+        self.tex.write_text(read("main.tex").replace("Alpha", "Beta"), encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "verify-claims"):
+            blind.paper_claims.check({"lead": spec}, read)
+        self.assertNotEqual(before, blind.plan(self.tex)[1])
+
+    def test_claim_inside_a_different_name_does_not_cover_its_own_sentence(self):
+        self.write("LongName wins. Name wins.")
+        spec = dict(file="main.tex", quote="LongName wins.", evidence=["data.json"])
+        (self.tex.parent / "duet-paper.json").write_text(
+            json.dumps({"$claims": {"result": spec}}), encoding="utf-8")
+        with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn",
+                return_value=("s", "ok\nCLAIM Name wins.")):
+            with self.assertRaisesRegex(SystemExit, "unregistered"):
+                blind.run(self.tex)
+
+    def test_duplicate_becoming_unique_requires_a_fresh_read(self):
+        body = "Intro.\n\nMetric.\n\nUp.\n\nMetric.\n\nUp."
+        self.write(body)
+        turns = [("s", "ok\nNONE")] * 4 + [("s", "ok\nCLAIM Up.")]
+        with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn", side_effect=turns):
+            with self.assertRaisesRegex(SystemExit, "unregistered"):
+                blind.run(self.tex)
+        rows, report = self.write(body.replace("Up.", "Down.", 1))
+        self.assertIn(4, blind.coverage(self.tex, rows, report)[-1])
+
+    def test_repeated_passage_cannot_overwrite_a_finding(self):
+        self.write("Intro.\n\nMetric.\n\nScore rose.\n\nMetric.\n\nScore rose.")
+        turns = [("s", "ok\nNONE")] * 5
+        turns[2] = ("s", "ok\nCLAIM Score rose.")
+        with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn", side_effect=turns):
+            with self.assertRaisesRegex(SystemExit, "Score rose"):
+                blind.run(self.tex)
+        self.assertEqual(len(blind.check(self.tex)), 1)
+
+    def test_distinguish_macro_and_literal_and_strip_tex_comments(self):
+        self.tex.write_text(r"""\newcommand{\Name}{\textup{Example}}
+\section{Results}
+\Name{} improved % internal
+by 1\%.
+
+Example improved by 1\%.""", encoding="utf-8")
+        quote = r"Example improved by 1\%."
+        spec = dict(file="main.tex", quote=quote, evidence=["scores.json"])
+        manifest = self.tex.parent / "duet-paper.json"
+        manifest.write_text(json.dumps({"$claims": {"literal": spec}}), encoding="utf-8")
+        with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn",
+                return_value=("s", "ok\nCLAIM " + quote)):
+            with self.assertRaisesRegex(SystemExit, "unregistered"):
+                blind.run(self.tex)
+        self.assertEqual(len(blind.check(self.tex)), 1)
+        macro = dict(spec, quote=r"\Name{} improved by 1\%.")
+        manifest.write_text(json.dumps({"$claims": {"literal": spec, "macro": macro}}), encoding="utf-8")
+        self.assertFalse(blind.check(self.tex))
+        item = blind.paper_claims.packet("macro", macro, lambda f: blind.paper_data.local(self.tex)
+                                          if f == "main.tex" else "{}")
+        self.assertNotIn("internal", item["paragraph"])
+
+    def test_display_name_and_legacy_record(self):
+        self.tex.write_text(r"""\newcommand{\Name}{\textup{Example}}
+\section{Results}
+\Name{} improved.""", encoding="utf-8")
+        rows, report = blind.plan(self.tex)
+        index, ids, _, _ = blind.coverage(self.tex, rows, report)
+        index.parent.mkdir(parents=True, exist_ok=True)
+        entry = dict(model="m", session="s", index=1, note="ok", labels=[])
+        index.write_text(json.dumps({ids[0]: entry}), encoding="utf-8")
+        self.assertIn("pending", blind.check(self.tex)[0])
+        entry["claims"] = ["Example improved."]
+        index.write_text(json.dumps({ids[0]: entry}), encoding="utf-8")
+        self.assertIn("unregistered", blind.check(self.tex)[0])
+        spec = dict(file="main.tex", quote=r"\Name{} improved.", evidence=["scores.json"])
+        (self.tex.parent / "duet-paper.json").write_text(
+            json.dumps({"$claims": {"gain": spec}}), encoding="utf-8")
+        self.assertFalse(blind.check(self.tex))
 
     def test_missing_image_or_response_stops_delivery(self):
         for images, response in [(["fig.png"], "ok"), ([], "")]:

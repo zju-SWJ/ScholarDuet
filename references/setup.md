@@ -49,21 +49,22 @@ echo '评测规定解析失败计错。100 题中解析成功 90 题，答对 68
 - 方案或实验设计用 `python3 "$DUET/dual_review.py" --brief proposal.md`，只审传入的文本。
 - 代码、论文等改动在项目根目录先看 `git diff --cached`，再运行 `python3 "$DUET/dual_review.py"`。默认审相对 HEAD 的暂存差异，大差异会写入各自临时目录。涉及 `.githooks/` 时附上双审模块供核验接口。二进制文件内容另行验收。非空差异通过后，报告存入 Git 目录的 `dual-review/`。
 
-## 全局规则
+## 项目规则
 
-希望主 Agent 在多个项目中主动发起双审时，再接入[全局规则](../scripts/AGENTS.md)。使用上面的 `duet_link`。若 `_shared` 已指向别处，请保留原目录，手工合入规则并把入口改成当前脚本的绝对路径。
+只在需要主动双审的科研仓库启用。两个客户端可以共用项目根目录的 `AGENTS.md`。先用前面的 `duet_link` 给共享脚本建一个本地入口，已有其他同名目录时保留原目录，改用实际脚本路径。
 
 ```sh
-(
-  set -e
-  duet_link "$DUET" "$HOME/.agents/skills/_shared"
-  test "$HOME/.agents/skills/_shared" -ef "$DUET" || exit 1
-  duet_link "$DUET/AGENTS.md" "$HOME/.codex/AGENTS.md"
-  duet_link "$DUET/AGENTS.md" "$HOME/.gemini/GEMINI.md"
-)
+duet_link "$DUET" "$HOME/.agents/skills/_shared"
+test "$HOME/.agents/skills/_shared" -ef "$DUET"
 ```
 
-已有指令文件时自行合入需要的段落。新开对话，问「正式实验前要请谁复核？」客户端规则见 [Codex 全局指令](https://developers.openai.com/codex/guides/agents-md/) 和 [Antigravity 规则](https://antigravity.google/docs/rules/)。
+确认路径正确后，在目标仓库的 `AGENTS.md` 中加入这一段，保留项目已有要求。
+
+> 本仓启用 ScholarDuet。重要方案定稿、正式实验开跑和成批交付前，按 `~/.agents/skills/_shared/AGENTS.md` 主动发起 Codex 与 Gemini 独立双审。
+
+[共享规则](../scripts/AGENTS.md)说明审阅者、触发时机和命令。只在本机共享脚本不会让其他仓库启用双审。新开会话核对项目规则，参见 [Codex 指令](https://developers.openai.com/codex/guides/agents-md/) 和 [Antigravity 规则](https://antigravity.google/docs/rules/)。
+
+旧版若把 `~/.codex/AGENTS.md` 或 `~/.gemini/GEMINI.md` 链接到了共享规则，先在需要的项目接好入口，再核对并移除对应软链接，恢复原有个人文件。普通文件只移除先前手工加入的段落。保留仍被项目或 Hook 使用的 `_shared`。
 
 ## 接入推送检查
 
@@ -90,12 +91,12 @@ updates = dual_review.outgoing(sys.argv[2], lines)
 dual_review.check_push(*updates, commands=[["python3", "-m", "unittest", "discover"]])
 ```
 
-通用 Hook 对推送目标重算 [duet-paper.json 登记的图表数据](paper.md)，再按实际推送范围检查提交。版本和审查策略都匹配时可复用双审记录。项目传入的 `commands` 会在推送版本的临时快照上执行。检查失败就阻止本地推送。
+通用 Hook 对推送目标重算 [duet-paper.json 登记的图表数据](paper.md)，核对[主张凭证](paper.md#主张校验)，再按实际推送范围检查提交。版本和审查策略都匹配时可复用双审记录。项目传入的 `commands` 会在推送版本的临时快照上执行。检查失败就阻止本地推送。
 
 Git 只知道什么时候推送。方案定稿、实验开跑要靠主 Agent 主动发起双审。论文数字和图表仍要用项目数据与最终渲染件核验。
 
 ## 停用
 
 - 如果此前没有自定义 Hook，且本仓的 `git config --local --get core.hooksPath` 仍是上面设置的路径，在该仓运行 `git config --local --unset core.hooksPath`。手工合并的 Hook 只移除新增调用。
-- 用 `ls -l` 核对安装时创建的链接。只对自己新增且仍指向本仓的链接运行 `unlink`，例如 `unlink "$HOME/.agents/skills/scholar-duet"`。全局规则和 `_shared` 也按此处理，保留其他项目仍在使用的入口。手工合入的规则只删除新增段落。
+- 用 `ls -l` 核对安装时创建的链接。只对自己新增且仍指向本仓的链接运行 `unlink`，例如 `unlink "$HOME/.agents/skills/scholar-duet"`。项目规则只移除当初新增的段落。保留其他项目仍在使用的 `_shared` 和脚本。
 - 新开会话确认。停用不会清除本地审阅报告或盲读记录。

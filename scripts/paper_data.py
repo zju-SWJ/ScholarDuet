@@ -1,4 +1,4 @@
-"""Generate or verify registered LaTeX rows and plot data from result JSON."""
+"""Generate tables and plot data, or verify them and registered claims."""
 import argparse
 import csv
 import io
@@ -61,23 +61,37 @@ def generate(target, spec, read):
     return "".join(" & ".join(row) + r" \\" + "\n" for row in table)
 
 
-def check(read):
-    for target, spec in json.loads(read(MANIFEST)).items():
+def check(read, *, verify=False, review=False):
+    targets = json.loads(read(MANIFEST))
+    claims = targets.pop("$claims", {})
+    for target, spec in targets.items():
         if read(target) != generate(target, spec, read):
             raise SystemExit(f"[paper] {target} differs from {spec['source']}. Regenerate it.")
         print(f"[paper] OK {target}")
+    if claims != {}:
+        import paper_claims
+        paper_claims.check(claims, claim_source if read is local else read, verify=verify, review=review)
 
 
 def local(path):
     return Path(path).read_text(encoding="utf-8")
 
 
+def claim_source(path):
+    source = Path(path).resolve()
+    source.relative_to(Path.cwd())
+    return source.read_bytes().decode("utf-8")
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--emit", help="print a registered .tex or .csv to stdout instead of checking")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--verify-claims", action="store_true", help="Run trusted local Python claim checks")
+    mode.add_argument("--review-claims", action="store_true", help="Send pending interpretive claims and evidence to Codex and Gemini")
+    mode.add_argument("--emit", help="print a registered .tex or .csv to stdout instead of checking")
     args = ap.parse_args()
     if args.emit:
         spec = json.loads(local(MANIFEST))[args.emit]
         sys.stdout.write(generate(args.emit, spec, local))
     else:
-        check(local)
+        check(local, verify=args.verify_claims, review=args.review_claims)

@@ -1,4 +1,18 @@
 {
   "rows.tex": {"source": "results.json", "columns": {"accuracy": "max", "parsed": "none"}, "digits": 1},
-  "plot.csv": {"source": "results.json", "columns": {"accuracy": "none", "parsed": "none"}}
+  "plot.csv": {"source": "results.json", "columns": {"accuracy": "none", "parsed": "none"}},
+  "$claims": {
+    "parsed-accuracy": {
+      "file": "main.tex",
+      "quote": "The proposed method answers 68 of the 90 parsed questions correctly. Reporting only those cases would give an accuracy of 75.6\\%.",
+      "evidence": ["results.json"],
+      "check": "check_parsed.py"
+    },
+    "accuracy-gap": {
+      "file": "main.tex",
+      "quote": "Under the stated rule, Baseline leads Proposed by 2 percentage points.",
+      "evidence": ["results.json"],
+      "check": "check_gap.py"
+    }
+  }
 }
