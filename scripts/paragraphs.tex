@@ -1,0 +1,23 @@
+% Loaded only by the isolated LaTeX measurement pass.
+\makeatletter
+\newwrite\SDlog
+\immediate\openout\SDlog=\jobname.duet
+\let\SDstart\@empty
+% Test inner mode while still vertical, before a footnote can replace the source location.
+\AddToHook{para/before}{%
+  \ifinner\else
+    \global\let\SDstart\@empty
+    \if@twocolumn
+      \xdef\SDstart{\the\currentgrouplevel|\@currenvir|\CurrentFilePath\CurrentFile|\the\inputlineno}%
+    \fi
+  \fi}
+\AddToHook{para/end}{\edef\SDprevious{\the\prevgraf}}
+\AddToHook{para/after}{%
+  \ifinner\else
+    \ifx\SDstart\@empty\else
+      \edef\SDrec{\the\currentgrouplevel|\SDstart|\the\inputlineno|\SDprevious|\the\prevgraf}%
+      \immediate\write\SDlog{\SDrec}%
+      \global\let\SDstart\@empty
+    \fi
+  \fi}
+\makeatother

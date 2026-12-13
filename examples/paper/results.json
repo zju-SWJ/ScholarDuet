@@ -1,0 +1,4 @@
+[
+  {"method": "Baseline", "accuracy": 70, "parsed": 100},
+  {"method": "Proposed", "ours": true, "accuracy": 68, "parsed": 90}
+]

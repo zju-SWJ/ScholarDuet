@@ -1,0 +1,5 @@
+#!/usr/bin/env python3
+import sys
+import dual_review
+
+dual_review.check_push(*dual_review.outgoing(sys.argv[2], sys.stdin))

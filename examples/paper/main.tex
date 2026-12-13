@@ -1,0 +1,30 @@
+\documentclass[twocolumn]{article}
+\begin{document}
+\begin{abstract}
+This fictional example illustrates how a denominator changes a comparison.
+\end{abstract}
+
+\section{Evaluation}
+We ask whether the proposed method improves accuracy on a fixed set of
+100 questions. Each method gets one attempt per question. A response
+that the parser cannot read counts as an incorrect answer.
+
+\begin{table}[t]
+\centering
+\caption{Accuracy and parse rate on the same 100 questions.}
+\label{tab:scores}
+\begin{tabular}{lrr}
+Method & Accuracy (\%) & Parsed (\%) \\
+\hline
+\input{rows.tex}
+\end{tabular}
+\end{table}
+
+The proposed method answers 68 of the 90 parsed questions correctly.
+Reporting only those cases would give an accuracy of 75.6\%.
+
+Table~\ref{tab:scores} includes all attempts. Under the stated rule,
+the baseline answers two more questions correctly. To learn how much
+the parser matters, we could inspect the ten unparsed answers without
+changing the primary evaluation.
+\end{document}

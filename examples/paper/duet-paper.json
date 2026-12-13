@@ -1,0 +1,4 @@
+{
+  "rows.tex": {"source": "results.json", "columns": {"accuracy": "max", "parsed": "none"}, "digits": 1},
+  "plot.csv": {"source": "results.json", "columns": {"accuracy": "none", "parsed": "none"}}
+}
