@@ -91,7 +91,7 @@ updates = dual_review.outgoing(sys.argv[2], lines)
 dual_review.check_push(*updates, commands=[["python3", "-m", "unittest", "discover"]])
 ```
 
-通用 Hook 对推送目标重算 [duet-paper.json 登记的图表数据](paper.md)，核对[主张凭证](paper.md#主张校验)，再按实际推送范围检查提交。版本和审查策略都匹配时可复用双审记录。项目传入的 `commands` 会在推送版本的临时快照上执行。检查失败就阻止本地推送。
+通用 Hook 对推送目标重算 [duet-paper.json 登记的图表数据](paper.md)，核对[历史回查](paper.md#历史实验回查)和[主张凭证](paper.md#主张校验)，再按实际推送范围检查提交。版本和审查策略都匹配时可复用双审记录。项目传入的 `commands` 会在推送版本的临时快照上执行。检查失败就阻止本地推送。
 
 Git 只知道什么时候推送。方案定稿、实验开跑要靠主 Agent 主动发起双审。论文数字和图表仍要用项目数据与最终渲染件核验。
 

@@ -30,7 +30,7 @@ cd ScholarDuet
 sh examples/demo.sh
 ```
 
-运行后可以看到局部阅读记录返回 `incomplete`，表格和两条正文结论核对通过。盲读预览到第三段首次引用时才交出表格。接着脚本把基线从 70 改成 71，重新生成表格。正文仍写领先 2 个百分点，[主张校验](references/paper.md#主张校验)会拦下这句话。最后一行 `OK` 表示成功发现了错误。
+运行后可以看到局部阅读记录返回 `incomplete`，表格和两条正文结论核对通过。盲读预览到第三段首次引用时才交出表格。接着脚本把基线从 70 改成 71，重新生成表格。正文仍写领先 2 个百分点，[主张校验](references/paper.md#主张校验)会拦下这句话。最后用同一版代码的三份旧结果演示[历史回查](references/paper.md#历史实验回查)，并拦下被重新用于绘图的错误结果。
 
 加 `--bib` 可联网从 DOI 导入一条真实文献并离线核验。加 `--layout` 可编译[示例论文](examples/paper/main.tex)检查实排行数和空白，需要 [pdfLaTeX、pdftotext 和 PyMuPDF](references/setup.md)。正式盲读、双审和推送检查按需单独启用。
 
@@ -42,6 +42,7 @@ sh examples/demo.sh
 | 推敲研究选题、实验结论或审稿回复 | [科研判断](SKILL.md#什么值得做)和[实验证据](SKILL.md#从实验里能知道什么) |
 | 判断已有工作做到了什么、与自己的方法差在哪里 | [文献分工](references/paper.md#文献分工)。换对话先查项目阅读记录，按需分派精读或补读 |
 | 从官方来源导入参考文献，检查条目是否被改动 | [BibTeX](references/paper.md#bibtex) |
+| 修正实验缺陷后，查哪些旧结果也可能有问题 | [历史实验回查](references/paper.md#历史实验回查)。搜索重复实现，复算存档，核对受影响的图表和主张 |
 | 写论文、改初稿，安排正文和附录 | [写作与改稿](references/paper.md#写作与改稿) |
 | 从结果 JSON 生成表行和绘图数据，检查加粗、段长和 PDF 留白 | [论文与图表](references/paper.md)。[个人习惯](scripts/paper_style.py) 集中在一处修改 |
 | 找出读者第一次遇到未定义术语或看不懂图表的位置 | [逐段盲读](references/paper.md#逐段盲读)。普通小改只重读受影响的段落和衔接 |

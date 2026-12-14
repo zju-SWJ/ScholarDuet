@@ -1,0 +1,4 @@
+{
+  "$impact": {"denominator": {"check": "denominator.py", "results": ["runs"]}},
+  "plot.csv": {"source": "runs/full.json", "columns": {"accuracy": "max"}}
+}

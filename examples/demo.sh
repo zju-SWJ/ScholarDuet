@@ -49,3 +49,18 @@ if python3 "$DUET/paper_data.py" --verify-claims > check.log 2>&1; then
 fi
 grep -F 'accuracy-gap: check_gap.py did not confirm the claim' check.log || { cat check.log >&2; exit 1; }
 echo "OK: the table updated, and the stale claim was blocked."
+
+# The same version produced three different outcomes. Only the first run is in use.
+cp -R "$examples/impact" "$work/impact"
+cd "$work/impact"
+python3 "$DUET/paper_data.py" --verify-impact
+python3 "$DUET/paper_data.py" --emit plot.csv > plot.csv
+python3 "$DUET/paper_data.py"
+sed 's/full.json/partial.json/' "$examples/impact/duet-paper.json" > duet-paper.json
+python3 "$DUET/paper_data.py" --emit plot.csv > plot.csv
+if python3 "$DUET/paper_data.py" > check.log 2>&1; then
+  echo "Reusing a faulty result was missed" >&2
+  exit 1
+fi
+grep -F 'partial.json: affected' check.log || { cat check.log >&2; exit 1; }
+echo "OK: the affected result was blocked when reused."

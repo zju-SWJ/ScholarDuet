@@ -73,12 +73,19 @@ def generate(target, spec, read):
     return "".join(" & ".join(row) + r" \\" + "\n" for row in table)
 
 
-def check(read, *, verify=False, review=False):
+def check(read, *, verify=False, review=False, scan=False):
     targets = parse_json(read(MANIFEST))
+    claims = targets.pop("$claims", {})
+    if scan or "$impact" in targets:
+        import impact
+        issues = targets.pop("$impact", None)
+        impact.check(issues, {k: v for k, v in targets.items() if k != "$bib"},
+                     claims, claim_source if read is local else read, scan=scan)
+        if scan:
+            return
     if "$bib" in targets:
         import check_bib
         check_bib.check(targets.pop("$bib"), read)
-    claims = targets.pop("$claims", {})
     for target, spec in targets.items():
         if read(target) != generate(target, spec, read):
             raise SystemExit(f"[paper] {target} differs from {spec['source']}. Regenerate it.")
@@ -101,6 +108,7 @@ def claim_source(path):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--verify-impact", action="store_true", help="Run trusted local history checks only")
     mode.add_argument("--verify-claims", action="store_true", help="Run trusted local Python claim checks")
     mode.add_argument("--review-claims", action="store_true", help="Send pending interpretive claims and evidence to Codex and Gemini")
     mode.add_argument("--emit", help="print a registered .tex or .csv to stdout instead of checking")
@@ -109,4 +117,4 @@ if __name__ == "__main__":
         spec = parse_json(local(MANIFEST))[args.emit]
         sys.stdout.write(generate(args.emit, spec, local))
     else:
-        check(local, verify=args.verify_claims, review=args.review_claims)
+        check(local, verify=args.verify_claims, review=args.review_claims, scan=args.verify_impact)
