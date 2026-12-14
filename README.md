@@ -22,28 +22,17 @@ An AI research skill for Codex and Gemini, from choosing a question and testing 
 
 ## 先在本地试一次
 
-需要 Git 和 Python 3.10+。以下示例只用虚构数据，不调用模型、不改 Git 配置。运行后可以在同一个终端继续使用 `DUET`。
+需要 Git 和 Python 3.10+。[示例](examples/demo.sh) 在临时目录运行，默认离线，不调用模型，不改项目文件。
 
 ```sh
 git clone https://github.com/zju-SWJ/ScholarDuet.git
 cd ScholarDuet
-export DUET="$PWD/scripts"
-(
-  set -e
-  demo=$(mktemp -d)
-  cp examples/paper/* "$demo/"
-  cd "$demo"
-  python3 "$DUET/paper_data.py" --emit rows.tex > rows.tex
-  python3 "$DUET/paper_data.py" --emit plot.csv > plot.csv
-  python3 "$DUET/paper_data.py" --verify-claims
-  cat rows.tex
-  python3 "$DUET/blind_read.py" main.tex --list
-)
+sh examples/demo.sh
 ```
 
-表格、绘图数据、解析成功样本的准确率和全量分差各有一项 `OK`。表里基线的 **70.0** 加粗，新方法只加粗名称。[示例论文](examples/paper/main.tex) 把表格放在第一段后面，但直到第三段才引用它。预览中 `tab:scores` 也只出现在第三段。正式盲读时，读者先逐段独立摘出需要证据的结论。读完才核对登记清单，漏项交给主 Agent 补查。
+运行后可以看到局部阅读记录返回 `incomplete`，表格和两条正文结论核对通过。盲读预览到第三段首次引用时才交出表格。接着脚本把基线从 70 改成 71，重新生成表格。正文仍写领先 2 个百分点，[主张校验](references/paper.md#主张校验)会拦下这句话。最后一行 `OK` 表示成功发现了错误。
 
-可以在示例副本里把 68 改成 69，再生成表行和绘图数据。表格能通过，正文仍写领先 2 个百分点，[主张校验](references/paper.md#主张校验)就会拦下它。
+加 `--bib` 可联网从 DOI 导入一条真实文献并离线核验。加 `--layout` 可编译[示例论文](examples/paper/main.tex)检查实排行数和空白，需要 [pdfLaTeX、pdftotext 和 PyMuPDF](references/setup.md)。正式盲读、双审和推送检查按需单独启用。
 
 ## 按需要启用
 
@@ -51,7 +40,8 @@ export DUET="$PWD/scripts"
 | --- | --- |
 | 让 Agent 从研究方向出发，主动找问题、查证据 | [安装 Skill](references/setup.md#安装-skill)。Agent 从 [SKILL.md](SKILL.md) 进入，按需读详细说明 |
 | 推敲研究选题、实验结论或审稿回复 | [科研判断](SKILL.md#什么值得做)和[实验证据](SKILL.md#从实验里能知道什么) |
-| 判断已有工作做到了什么、与自己的方法差在哪里 | [文献分工](references/paper.md#文献分工)。主 Agent 初筛和复核，子 Agent 独立精读 |
+| 判断已有工作做到了什么、与自己的方法差在哪里 | [文献分工](references/paper.md#文献分工)。换对话先查项目阅读记录，按需分派精读或补读 |
+| 从官方来源导入参考文献，检查条目是否被改动 | [BibTeX](references/paper.md#bibtex) |
 | 写论文、改初稿，安排正文和附录 | [写作与改稿](references/paper.md#写作与改稿) |
 | 从结果 JSON 生成表行和绘图数据，检查加粗、段长和 PDF 留白 | [论文与图表](references/paper.md)。[个人习惯](scripts/paper_style.py) 集中在一处修改 |
 | 找出读者第一次遇到未定义术语或看不懂图表的位置 | [逐段盲读](references/paper.md#逐段盲读)。普通小改只重读受影响的段落和衔接 |

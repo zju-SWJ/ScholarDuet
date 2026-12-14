@@ -13,6 +13,18 @@ import paper_style
 MANIFEST = "duet-paper.json"
 
 
+def parse_json(text, **options):
+    """Do not silently replace claims, bibliographies or measurements on merge."""
+    def unique(pairs):
+        obj = {}
+        for name, value in pairs:
+            if name in obj:
+                raise ValueError(f"Duplicate JSON key: {name}")
+            obj[name] = value
+        return obj
+    return json.loads(text, object_pairs_hook=unique, **options)
+
+
 def label(text):
     escapes = {c: "\\" + c for c in "&%$#_{}"}
     escapes.update({"\\": r"\textbackslash{}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"})
@@ -20,7 +32,7 @@ def label(text):
 
 
 def generate(target, spec, read):
-    rows = json.loads(read(spec["source"]), parse_float=Decimal)
+    rows = parse_json(read(spec["source"]), parse_float=Decimal)
     metrics = spec["columns"]
     digits = spec.get("digits", 2)
     if not rows or not metrics:
@@ -62,7 +74,10 @@ def generate(target, spec, read):
 
 
 def check(read, *, verify=False, review=False):
-    targets = json.loads(read(MANIFEST))
+    targets = parse_json(read(MANIFEST))
+    if "$bib" in targets:
+        import check_bib
+        check_bib.check(targets.pop("$bib"), read)
     claims = targets.pop("$claims", {})
     for target, spec in targets.items():
         if read(target) != generate(target, spec, read):
@@ -91,7 +106,7 @@ if __name__ == "__main__":
     mode.add_argument("--emit", help="print a registered .tex or .csv to stdout instead of checking")
     args = ap.parse_args()
     if args.emit:
-        spec = json.loads(local(MANIFEST))[args.emit]
+        spec = parse_json(local(MANIFEST))[args.emit]
         sys.stdout.write(generate(args.emit, spec, local))
     else:
         check(local, verify=args.verify_claims, review=args.review_claims)

@@ -44,7 +44,7 @@ def table_rows(tex, name):
     root = manifest.parent
     target = (Path(tex).resolve().parent / name).resolve()
     key = target.relative_to(root).as_posix()
-    spec = json.loads(paper_data.local(manifest)).get(key)
+    spec = paper_data.parse_json(paper_data.local(manifest)).get(key)
     if not spec or not key.endswith(".tex"):
         raise ValueError("Unregistered table rows: " + name)
     def read(path):
@@ -64,7 +64,7 @@ def packets(tex, selected=None, *, repeat=False, original=False):
     start = paper_claims.body_start(src)
     if not start:
         raise ValueError("Expected main text starting at a section")
-    body = re.split(r"\\(?:(?:bibliography|printbibliography|appendix)\b|begin\{(?:thebibliography|appendices)\}|end\{document\})|\\section\*\{Impact Statement\}",
+    body = re.split(r"\\(?:(?:bibliography|printbibliography|appendix)\b|begin\{(?:thebibliography|appendices)\}|end\{document\})",
                     src[start.start():], maxsplit=1)[0]
     # Expand plain display names where used without exposing the preamble.
     prefix = src[:start.start()].split(r"\begin{document}")[-1]
@@ -215,7 +215,7 @@ def unregistered(tex, rows, ids, notes):
     registered = []
     preamble = ""
     if manifest:
-        specs = json.loads(paper_data.local(manifest)).get("$claims", {})
+        specs = paper_data.parse_json(paper_data.local(manifest)).get("$claims", {})
         source = paper_claims.tex_text(paper_data.local(tex))
         preamble = source[:paper_claims.body_start(source).start()]
         if not isinstance(specs, dict):

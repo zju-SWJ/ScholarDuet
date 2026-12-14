@@ -42,6 +42,13 @@ See \ref{m}.
         self.assertIn("Example", rows[0][1])
         self.assertIn("Text.", rows[1][1])
 
+    def test_section_title_does_not_truncate_later_prose(self):
+        intro = "First.\n\\section*{Impact Statement}\nContext.\n\\section{Conclusion}\n"
+        old, _ = self.write(intro + "Gain: 3 points.")
+        new, _ = self.write(intro + "Gain: 30 points.")
+        self.assertIn("Gain: 30 points.", new[-1][1])
+        self.assertNotEqual(list(blind.keys(old)), list(blind.keys(new)))
+
     def test_one_paragraph_at_a_time(self):
         rows, _ = self.write("First\nline. % hidden note\n\nSecond.\\par Third.\n\\paragraph{Topic.} Fourth.")
         self.assertEqual([t.split()[-1] for _, t, _, _ in rows], ["line.", "Second.", "Third.", "Fourth."])

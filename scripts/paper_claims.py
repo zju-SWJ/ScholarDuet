@@ -55,7 +55,9 @@ def evidence_paths(spec):
     for source in sources:
         if not filled(source, ("paper", "at", "finding")):
             raise ValueError("literature needs paper, body location (at) and finding")
-        if source.get("read") != "full" or source["at"].strip().casefold() in ("abstract", "摘要"):
+        location = source["at"].strip().casefold()
+        abstract_only = re.fullmatch(r"(?:abstract|摘要)(?:[\s(（,，]*(?:p\.?|page|第)\s*\d+\s*页?[)）]?)?", location)
+        if source.get("read") != "full" or abstract_only:
             raise ValueError("literature requires full text and a body or appendix location")
         code = source.get("code")
         if code not in ("unavailable", "not-applicable") and not filled(code, ("revision", "path")):

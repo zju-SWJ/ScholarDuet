@@ -139,9 +139,23 @@ def review(base, tree, *, summary="", timeout=600, fresh=False):
 
 
 def check_paper(tree):
-    if git("ls-tree", "--full-tree", "--name-only", tree, "--", paper_data.MANIFEST):
-        def read(path):
-            return subprocess.check_output(["git", "cat-file", "blob", f"{tree}:{path}"]).decode("utf-8")
+    import check_bib
+
+    def read(path):
+        return subprocess.check_output(["git", "cat-file", "blob", f"{tree}:{path}"]).decode("utf-8")
+
+    # Catch first imports staged without their manifest, including from a subdirectory.
+    matches = subprocess.run(["git", "grep", "--full-name", "-Glz", "-e", "^" + check_bib.MARK,
+                              tree, "--", ":(top)*.bib"], stdout=subprocess.PIPE)
+    if matches.returncode != 1:  # 1 means no matches
+        matches.check_returncode()
+    has_manifest = git("ls-tree", "--full-tree", "--name-only", tree, "--", ":(top)" + paper_data.MANIFEST)
+    if matches.stdout:
+        files = paper_data.parse_json(read(paper_data.MANIFEST)).get("$bib", {}) if has_manifest else {}
+        for name in matches.stdout.decode("utf-8").split("\0"):
+            if name and name.partition(":")[2] not in files:
+                raise SystemExit(f"[bib] {name} missing from {paper_data.MANIFEST}. Stage both files.")
+    if has_manifest:
         paper_data.check(read)
 
 
