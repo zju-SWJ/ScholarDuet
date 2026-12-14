@@ -43,7 +43,8 @@ sh examples/demo.sh
 | 判断已有工作做到了什么、与自己的方法差在哪里 | [文献分工](references/paper.md#文献分工)。换对话先查项目阅读记录，按需分派精读或补读 |
 | 从官方来源导入参考文献，检查条目是否被改动 | [BibTeX](references/paper.md#bibtex) |
 | 修正实验缺陷后，查哪些旧结果也可能有问题 | [历史实验回查](references/paper.md#历史实验回查)。搜索重复实现，复算存档，核对受影响的图表和主张 |
-| 写论文、改初稿，安排正文和附录 | [写作与改稿](references/paper.md#写作与改稿) |
+| 撰写完整初稿 | 默认[独立构思多个方案、匿名比较、通读成稿](SKILL.md#完整初稿)，由主笔取舍并统一写作 |
+| 日常改稿，安排正文和附录 | [写作与改稿](references/paper.md#写作与改稿) |
 | 从结果 JSON 生成表行和绘图数据，检查加粗、段长和 PDF 留白 | [论文与图表](references/paper.md)。[个人习惯](scripts/paper_style.py) 集中在一处修改 |
 | 找出读者第一次遇到未定义术语或看不懂图表的位置 | [逐段盲读](references/paper.md#逐段盲读)。普通小改只重读受影响的段落和衔接 |
 | 复核重大研究方向、正式实验或论文终稿 | [双审](references/setup.md#独立双审)。相关材料一次交给 Codex 和 Gemini |
