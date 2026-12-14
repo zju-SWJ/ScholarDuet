@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 from decimal import Decimal
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -96,13 +97,88 @@ def check_paragraphs(tex, *, engine="pdflatex", compare_pdf=False):
     return errors
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Check ordinary two-column LaTeX body paragraphs")
+def prose_notes(raw):
+    """Locate English prose worth rereading, without scoring it or expanding TeX."""
+    from paper_claims import body_start, tex_text
+
+    src = tex_text(raw)
+    main, appendix = (re.split(r"\\appendix\b", src, maxsplit=1) + [""])[:2]
+    main = re.split(r"\\(?:bibliography\b|printbibliography\b|end\{document\})", main)[0]
+    labels = set(re.findall(r"\\label\{([^{}]+)\}", appendix))
+    abstract = re.search(r"\\begin\{abstract\}(.*?)\\end\{abstract\}", main, re.S)
+    first = body_start(main)
+    spans = [abstract.span(1)] if abstract else []
+    if first:
+        spans.append((first.start(), len(main)))
+
+    heading = (r"\\(?:(?:sub){0,2}section|paragraph)\*?\s*(?:\[[^\]]*\])?\s*"
+               r"\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}")
+    skip = re.compile(r"\\begin\{((?:figure|table|align|equation|gather|multline|verbatim|algorithm)\*?)\}.*?\\end\{\1\}"
+                      r"|\\\[.*?\\\]|\\\(.*?\\\)|\$\$.*?\$\$|(?<!\\)\$.*?(?<!\\)\$", re.S)
+    boundaries = re.compile(heading + r"|\n[ \t]*\n|\\(?:par|item)\b|\Z")
+    for start, end in spans:
+        text = skip.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), main[start:end])
+        line = main.count("\n", 0, start) + 1
+        pos = 0
+        for m in boundaries.finditer(text):
+            if m[1] and "?" in m[1]:
+                yield line + text.count("\n", 0, m.start()), "question heading"
+            para = text[pos:m.start()].strip()
+            offset = text.find(para, pos)
+            pos = m.end()
+            if not para:
+                continue
+            notes = paragraph_notes(para, labels, abstract and start == abstract.start(1))
+            if notes:
+                yield line + text.count("\n", 0, offset), ", ".join(notes)
+
+
+def paragraph_notes(para, labels, in_abstract):
+    notes = []
+    refs = re.findall(r"\\(?:[cC]?ref|autoref)\*?\{([^{}]*)\}", para)
+    jumps = sum(any(key.strip() in labels for key in ref.split(",")) for ref in refs)
+    plain = re.sub(r"\\(?:label|\w*cite\w*|\w*ref|url)\*?(?:\[[^\]]*\])*\{[^{}]*\}|\\;", " ", para)
+    plain = re.sub(r"\\[a-zA-Z]+|[{}~]", " ", plain)
+    if in_abstract and "?" in plain:
+        notes.append("question in abstract")
+    sentences = re.split(r"(?<=[.?!])\s+", plain)
+    longest = max(len(re.findall(r"\b[\w'-]+\b", s)) for s in sentences)
+    numbers = len(re.findall(r"(?<![\w.])\d+(?:,\d{3})*(?:\.\d+)?\b", plain))
+    if longest >= 50:
+        notes.append(f"~{longest} words in one sentence")
+    if plain.count(";") >= 3 or any(s.count(";") >= 2 for s in sentences):
+        notes.append("repeated semicolons")
+    if len(re.findall(r"---|—", plain)) >= 3:
+        notes.append("repeated dashes")
+    if numbers >= 10:
+        notes.append(f"~{numbers} numbers")
+    if jumps >= 2:
+        notes.append(f"{jumps} appendix references")
+    return notes
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Check LaTeX paragraphs and suggest passages to reread")
     parser.add_argument("tex", type=Path)
     parser.add_argument("--engine", choices=["pdflatex", "xelatex", "lualatex"], default="pdflatex")
-    parser.add_argument("--compare-pdf", action="store_true")
-    args = parser.parse_args()
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--compare-pdf", action="store_true")
+    mode.add_argument("--prose-only", action="store_true", help="Show prose notes without running LaTeX")
+    args = parser.parse_args(argv)
+    try:
+        for line, note in prose_notes(args.tex.read_text(encoding="utf-8")):
+            print(f"[STYLE] {args.tex}:{line} {note}")
+    except (OSError, UnicodeError) as exc:
+        print(f"[STYLE] Could not read source: {exc}")
+        if args.prose_only:
+            return 1
+    if args.prose_only:
+        return 0
     failures = check_paragraphs(args.tex, engine=args.engine, compare_pdf=args.compare_pdf)
     for failure in failures:
         print(failure)
-    raise SystemExit(int(bool(failures)))
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

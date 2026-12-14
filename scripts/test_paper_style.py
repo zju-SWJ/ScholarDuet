@@ -1,8 +1,11 @@
 """Offline tests for the personal paper rules. Real typesetting when available."""
+from contextlib import redirect_stdout
+from io import StringIO
 import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import paper_data
 import paper_style as style
@@ -24,6 +27,54 @@ class PaperStyleTests(unittest.TestCase):
         rows = paper_data.generate("rows.tex", {"source":"data.json","columns":{"acc":"max"}}, lambda _: raw)
         self.assertIn(r"A & \textbf{2.00}", rows)
         self.assertIn(r"\textbf{B} & 1.00", rows)
+
+    def test_prose_scope_and_lines(self):
+        src = r"""\title{Why?}
+\bibliographystyle{plain}
+\begin{abstract}
+What changes?
+\end{abstract}
+\section{Introduction}
+Does the result generalize? We test it---twice---on held-out data.
+% \section{Ignored?}
+\begin{figure*}
+\caption{One; two; three.}
+\end{figure*}
+\subsection*[Short]{Does \emph{order} matter?}
+For details see \ref{extra} and \cref{extra}.
+\appendix
+\section{Further questions?}\label{extra}"""
+        self.assertEqual(list(style.prose_notes(src)), [
+            (4, "question in abstract"), (12, "question heading"), (13, "2 appendix references")])
+
+    def test_prose_density(self):
+        src = r"""\section{Results}
+We cite \cite{1,2,3,4,5,6,7,8,9,10}. $a;b;c$ \; \;
+\begin{multline}1,2,3,4,5,6,7,8,9,10\end{multline}
+\item 1 2 3 4 5 6
+\item 7 8 9 10 11 12
+
+One; two; three---four---five—six.
+
+1.5\% 2 3 4 5 6 7 8 9 10."""
+        notes = dict(style.prose_notes(src + "\n\n" + "word " * 52))
+        self.assertEqual(list(notes), [7, 9, 11])
+        self.assertIn("semicolons", notes[7])
+        self.assertIn("dashes", notes[7])
+        self.assertIn("10 numbers", notes[9])
+        self.assertIn("52 words", notes[11])
+
+    def test_prose_cannot_fail_or_bypass_layout(self):
+        with tempfile.TemporaryDirectory() as td, patch.object(style, "check_paragraphs") as check:
+            tex = Path(td) / "draft.tex"
+            tex.write_text(r"\section{Why?}", encoding="utf-8")
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(style.main([str(tex), "--prose-only"]), 0)
+                check.assert_not_called()
+                self.assertIn("[STYLE]", output.getvalue())
+                check.return_value = ["too long"]
+                self.assertEqual(style.main([str(tex), "--compare-pdf"]), 1)
+                check.assert_called_once_with(tex, engine="pdflatex", compare_pdf=True)
 
     @unittest.skipUnless(shutil.which("pdflatex"), "pdfLaTeX unavailable")
     def test_paragraph_boundaries(self):
