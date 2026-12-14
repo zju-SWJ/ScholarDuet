@@ -37,11 +37,35 @@ def passage(source, quote):
     return hits[0]
 
 
-def packet(name, spec, read):
-    doc, quote, paths = spec["file"], spec["quote"], spec["evidence"]
-    if not isinstance(paths, list) or not paths:
+def evidence_paths(spec):
+    """Check declared reading records locally. Never fetch papers or repositories."""
+    paths = spec.get("evidence", [])
+    if not isinstance(paths, list) or (not paths and "literature" not in spec):
         raise ValueError("expected a nonempty evidence list")
-    if set(spec) - {"file", "quote", "evidence", "check"}:
+    if "literature" not in spec:
+        return paths
+    sources = spec["literature"]
+    if not isinstance(sources, list) or not sources or "check" in spec:
+        raise ValueError("literature requires reading records and semantic review, without check")
+
+    def filled(record, fields):
+        return isinstance(record, dict) and all(
+            isinstance(record.get(k), str) and record[k].strip() for k in fields)
+
+    for source in sources:
+        if not filled(source, ("paper", "at", "finding")):
+            raise ValueError("literature needs paper, body location (at) and finding")
+        if source.get("read") != "full" or source["at"].strip().casefold() in ("abstract", "摘要"):
+            raise ValueError("literature requires full text and a body or appendix location")
+        code = source.get("code")
+        if code not in ("unavailable", "not-applicable") and not filled(code, ("revision", "path")):
+            raise ValueError("literature needs code revision and path, unavailable or not-applicable")
+    return paths
+
+
+def packet(name, spec, read):
+    doc, quote, paths = spec["file"], spec["quote"], evidence_paths(spec)
+    if set(spec) - {"file", "quote", "evidence", "check", "literature"}:
         raise ValueError("unknown claim field")
     for path in [doc, *paths] + ([spec["check"]] if "check" in spec else []):
         if not path or Path(path).is_absolute() or ".." in Path(path).parts:
@@ -57,6 +81,8 @@ def packet(name, spec, read):
         shown = display_names(item["paragraph"], preamble)
         if shown != item["paragraph"]:
             item["display_paragraph"] = shown
+    if "literature" in spec:
+        item["literature"] = spec["literature"]
     return item
 
 
@@ -93,7 +119,11 @@ def check(claims, read, *, verify=False, review=False):
                 record = dict(key=key, checked=True)
             elif not script and review and not valid:
                 material = ("核对所引主张在该段语境下是否有充分证据，检查比较范围、数字、方向和解释。"
-                            "证据不支持或不足时判 FAIL。\n" + json.dumps(item, ensure_ascii=False))
+                            "证据不支持或不足时判 FAIL。\n")
+                if "literature" in item:
+                    material += ("文献记录是转述。检查是否夸大差异、用未报告推断做不到，或用未核实的代码支持实现结论。"
+                                 "只按附带证据判断，不声称已独立查阅原文。\n")
+                material += json.dumps(item, ensure_ascii=False)
                 reports = dual_review.pair(material, 600)
                 if not dual_review.passed(reports):
                     raise ValueError("incomplete review")

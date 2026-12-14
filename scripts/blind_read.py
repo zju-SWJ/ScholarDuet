@@ -225,8 +225,7 @@ def unregistered(tex, rows, ids, notes):
                 continue
             quote = spec["quote"]
             paper_claims.passage(source, quote)
-            if not isinstance(spec.get("evidence"), list) or not spec["evidence"]:
-                raise ValueError("Missing evidence for " + quote)
+            paper_claims.evidence_paths(spec)
             registered.append(" ".join(quote.split()))
     # Match locations before expansion. Each occurrence needs its own coverage.
     originals = packets(tex, original=True) if registered else rows

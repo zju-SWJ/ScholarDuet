@@ -225,6 +225,22 @@ As in \ref{b}.
             with self.assertRaises(ValueError):
                 blind.extract(response, text)
 
+    def test_literature_only_registration_without_giving_reader_the_notes(self):
+        self.write("Prior work requires labels.")
+        source = dict(paper="Example v1", read="full", at="§3", finding="Private note",
+                      code="not-applicable")
+        spec = dict(file="main.tex", quote="Prior work requires labels.", literature=[source])
+        manifest = self.tex.parent / "duet-paper.json"
+        manifest.write_text(json.dumps({"$claims": {"prior": spec}}), encoding="utf-8")
+        with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn",
+                return_value=("s", "ok\nCLAIM Prior work requires labels.")) as turn:
+            blind.run(self.tex)
+            self.assertNotIn("Private note", turn.call_args.args[2])
+        self.assertFalse(blind.check(self.tex))
+        source["read"] = "abstract"
+        manifest.write_text(json.dumps({"$claims": {"prior": spec}}), encoding="utf-8")
+        self.assertIn("full text", blind.check(self.tex)[0])
+
     def test_blind_comparison_and_registry_only_changes(self):
         root = self.tex.parent
         manifest = root / "duet-paper.json"

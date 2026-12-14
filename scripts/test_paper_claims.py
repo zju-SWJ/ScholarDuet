@@ -38,6 +38,53 @@ def check(item):
     def write(self, name, value):
         Path(name).write_text(value, encoding="utf-8")
 
+    def literature(self):
+        record = dict(paper="Example v2", read="full", at="Appendix B", finding="Only run B improved.",
+                      code=dict(revision="repo@v2", path="eval.py#run"))
+        self.spec.pop("check")
+        self.spec.pop("evidence")
+        self.spec["literature"] = [record]
+        self.manifest()
+        return record
+
+    @patch("dual_review.invoke")
+    def test_each_source_needs_full_text_location_and_code_status(self, invoke):
+        source = self.literature()
+        for invalid in (dict(read="abstract"), dict(at=" Abstract "), dict(at="摘要"), dict(at=" "),
+                        dict(finding=""), dict(code=None), dict(code={"revision": "v1"})):
+            with self.subTest(invalid=invalid):
+                self.spec["literature"] = [source, dict(source, **invalid)]
+                self.manifest()
+                with self.assertRaisesRegex(SystemExit, "literature"):
+                    paper.check(paper.local, review=True)
+        self.spec.update(literature=[source], check="verify.py")
+        self.manifest()
+        with self.assertRaisesRegex(SystemExit, "without check"):
+            paper.check(paper.local, verify=True)
+        invoke.assert_not_called()
+
+    @patch("dual_review.invoke")
+    def test_literature_snapshot_and_receipt(self, invoke):
+        invoke.side_effect = lambda name, *args: dict(model=dual.MODELS[name], session="fresh-"+name,
+                                                     report=dual.PASS)
+        source = self.literature()
+        with patch.dict(os.environ, dual.clean_env(), clear=True):
+            dual.git("init", "-q")
+            dual.git("add", paper.MANIFEST, "draft.md")
+            original = dual.git("write-tree")
+            paper.check(paper.local, review=True)
+            self.assertIn("eval.py#run", invoke.call_args.args[1])
+            dual.check_paper(original)
+            for changes in (dict(code="unavailable"), dict(code="not-applicable"),
+                            dict(at="§4"), dict(finding="Other finding.")):
+                self.spec["literature"] = [dict(source, **changes)]
+                self.manifest()
+                dual.git("add", paper.MANIFEST)
+                with self.assertRaisesRegex(SystemExit, "review-claims"):
+                    dual.check_paper(dual.git("write-tree"))
+            dual.check_paper(original)
+        self.assertEqual(invoke.call_count, 2)
+
     def test_code_and_all_inputs(self):
         with self.assertRaisesRegex(SystemExit, "verify-claims"):
             paper.check(paper.local)
