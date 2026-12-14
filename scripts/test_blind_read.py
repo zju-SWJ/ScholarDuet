@@ -127,6 +127,19 @@ Other & 30\% \\\% visible % private
         with self.assertRaisesRegex(ValueError, "Expand"):
             self.write(r"\input{rows.tex}")
 
+    def test_preview_accepts_project_tables_without_sending_or_registering_them(self):
+        (self.tex.parent / "rows.tex").write_text("private rows", encoding="utf-8")
+        self.tex.write_text(r"\section{A} See \ref{t}.\begin{table}\label{t}\input{rows.tex}\end{table}")
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            blind.run(self.tex, preview=True)
+        self.assertIn("['t']", out.getvalue())
+        self.assertNotIn("private rows", out.getvalue())
+        with self.assertRaisesRegex(ValueError, "Missing duet-paper"):
+            blind.plan(self.tex)
+        self.tex.write_text(self.tex.read_text().replace(r"See \ref{t}.", "No citation."))
+        with self.assertRaisesRegex(ValueError, "No body citation"):
+            blind.run(self.tex, preview=True)
+
     def test_external_image_rejected(self):
         with self.assertRaisesRegex(ValueError, "outside"):
             self.write(r"See \ref{f}.\begin{figure}\label{f}\includegraphics{../fig.png}\end{figure}")
@@ -248,6 +261,11 @@ As in \ref{b}.
         manifest.write_text(json.dumps({"$claims": {"prior": spec}}), encoding="utf-8")
         self.assertIn("full text", blind.check(self.tex)[0])
 
+    def hints(self):
+        with patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(blind.check(self.tex), [])
+        return [s for s in out.getvalue().splitlines() if s.startswith("[NOTE]")]
+
     def test_blind_comparison_and_registry_only_changes(self):
         root = self.tex.parent
         manifest = root / "duet-paper.json"
@@ -260,23 +278,25 @@ As in \ref{b}.
         register("other.tex", "First result. Second result.")
         with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn",
                 side_effect=[("s", "ok\nNONE"), ("s", "ok\nCLAIM First result.\nCLAIM Second result.")]) as turn:
-            with self.assertRaisesRegex(SystemExit, "unregistered"):
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
                 blind.run(self.tex)
+            self.assertIn("unregistered", out.getvalue())
             self.assertEqual(turn.call_count, 2)
             for call in turn.call_args_list:
                 for hidden in ("secret-id", "private.json", "other.tex"):
                     self.assertNotIn(hidden, call.args[2])
         with patch.object(blind, "read", side_effect=AssertionError("unexpected reread")):
-            self.assertEqual(len(blind.check(self.tex)), 2)
+            self.assertEqual(len(self.hints()), 2)
             register("paper/main.tex", "First result.")
-            self.assertEqual(len(blind.check(self.tex)), 1)
-            with self.assertRaisesRegex(SystemExit, "Second result"):
+            self.assertEqual(len(self.hints()), 1)
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
                 blind.run(self.tex)
+            self.assertIn("unregistered", out.getvalue())
             register("paper/main.tex", "First result. Second result.")
             blind.run(self.tex)
             self.assertFalse(blind.check(self.tex))
             manifest.unlink()
-            self.assertEqual(len(blind.check(self.tex)), 2)
+            self.assertEqual(len(self.hints()), 2)
 
     def test_display_name_change_invalidates_evidence(self):
         for suffix in ('{}', '2'):
@@ -305,16 +325,18 @@ As in \ref{b}.
             json.dumps({"$claims": {"result": spec}}), encoding="utf-8")
         with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn",
                 return_value=("s", "ok\nCLAIM Name wins.")):
-            with self.assertRaisesRegex(SystemExit, "unregistered"):
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
                 blind.run(self.tex)
+            self.assertIn("unregistered", out.getvalue())
 
     def test_duplicate_becoming_unique_requires_a_fresh_read(self):
         body = "Intro.\n\nMetric.\n\nUp.\n\nMetric.\n\nUp."
         self.write(body)
         turns = [("s", "ok\nNONE")] * 4 + [("s", "ok\nCLAIM Up.")]
         with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn", side_effect=turns):
-            with self.assertRaisesRegex(SystemExit, "unregistered"):
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
                 blind.run(self.tex)
+            self.assertIn("unregistered", out.getvalue())
         rows, report = self.write(body.replace("Up.", "Down.", 1))
         self.assertIn(4, blind.coverage(self.tex, rows, report)[-1])
 
@@ -323,9 +345,10 @@ As in \ref{b}.
         turns = [("s", "ok\nNONE")] * 5
         turns[2] = ("s", "ok\nCLAIM Score rose.")
         with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn", side_effect=turns):
-            with self.assertRaisesRegex(SystemExit, "Score rose"):
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
                 blind.run(self.tex)
-        self.assertEqual(len(blind.check(self.tex)), 1)
+            self.assertIn("unregistered", out.getvalue())
+        self.assertEqual(len(self.hints()), 1)
 
     def test_distinguish_macro_and_literal_and_strip_tex_comments(self):
         self.tex.write_text(r"""\newcommand{\Name}{\textup{Example}}
@@ -340,9 +363,10 @@ Example improved by 1\%.""", encoding="utf-8")
         manifest.write_text(json.dumps({"$claims": {"literal": spec}}), encoding="utf-8")
         with patch.object(blind.subprocess, "Popen"), patch.object(blind, "turn",
                 return_value=("s", "ok\nCLAIM " + quote)):
-            with self.assertRaisesRegex(SystemExit, "unregistered"):
+            with patch("sys.stdout", new_callable=io.StringIO) as out:
                 blind.run(self.tex)
-        self.assertEqual(len(blind.check(self.tex)), 1)
+            self.assertIn("unregistered", out.getvalue())
+        self.assertEqual(len(self.hints()), 1)
         macro = dict(spec, quote=r"\Name{} improved by 1\%.")
         manifest.write_text(json.dumps({"$claims": {"literal": spec, "macro": macro}}), encoding="utf-8")
         self.assertFalse(blind.check(self.tex))
@@ -362,7 +386,7 @@ Example improved by 1\%.""", encoding="utf-8")
         self.assertIn("pending", blind.check(self.tex)[0])
         entry["claims"] = ["Example improved."]
         index.write_text(json.dumps({ids[0]: entry}), encoding="utf-8")
-        self.assertIn("unregistered", blind.check(self.tex)[0])
+        self.assertIn("unregistered", self.hints()[0])
         spec = dict(file="main.tex", quote=r"\Name{} improved.", evidence=["scores.json"])
         (self.tex.parent / "duet-paper.json").write_text(
             json.dumps({"$claims": {"gain": spec}}), encoding="utf-8")

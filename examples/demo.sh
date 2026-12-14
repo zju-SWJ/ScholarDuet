@@ -40,7 +40,11 @@ for option in "$@"; do
   esac
 done
 
-# Regenerate the table but deliberately keep the old prose.
+# Editing surrounding prose keeps a self-contained comparison valid.
+sed 's/Under the stated rule,/Under this rule,/' "$examples/paper/main.tex" > main.tex
+python3 "$DUET/paper_data.py"
+
+# Regenerate the table but deliberately keep the old comparison.
 sed 's/"accuracy": 70/"accuracy": 71/' "$examples/paper/results.json" > results.json
 generate
 if python3 "$DUET/paper_data.py" --verify-claims > check.log 2>&1; then

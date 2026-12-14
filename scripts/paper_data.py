@@ -73,7 +73,7 @@ def generate(target, spec, read):
     return "".join(" & ".join(row) + r" \\" + "\n" for row in table)
 
 
-def check(read, *, verify=False, review=False, scan=False):
+def check(read, *, verify=False, scan=False):
     targets = parse_json(read(MANIFEST))
     claims = targets.pop("$claims", {})
     if scan or "$impact" in targets:
@@ -92,7 +92,8 @@ def check(read, *, verify=False, review=False, scan=False):
         print(f"[paper] OK {target}")
     if claims != {}:
         import paper_claims
-        paper_claims.check(claims, claim_source if read is local else read, verify=verify, review=review)
+        return paper_claims.check(claims, claim_source if read is local else read, verify=verify)
+    return []
 
 
 def local(path):
@@ -110,11 +111,10 @@ if __name__ == "__main__":
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--verify-impact", action="store_true", help="Run trusted local history checks only")
     mode.add_argument("--verify-claims", action="store_true", help="Run trusted local Python claim checks")
-    mode.add_argument("--review-claims", action="store_true", help="Send pending interpretive claims and evidence to Codex and Gemini")
     mode.add_argument("--emit", help="print a registered .tex or .csv to stdout instead of checking")
     args = ap.parse_args()
     if args.emit:
         spec = parse_json(local(MANIFEST))[args.emit]
         sys.stdout.write(generate(args.emit, spec, local))
     else:
-        check(local, verify=args.verify_claims, review=args.review_claims, scan=args.verify_impact)
+        check(local, verify=args.verify_claims, scan=args.verify_impact)

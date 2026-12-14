@@ -36,13 +36,17 @@ def manifest_for(tex):
             break
 
 
-def table_rows(tex, name):
-    """Only include rows reproducible from a nearby project manifest."""
+def table_rows(tex, name, preview):
+    """Preview needs only the file. Send only verified table rows to the reader."""
+    target = (Path(tex).resolve().parent / name).resolve()
+    if preview:
+        if not target.is_file():
+            raise ValueError("Missing table input: " + name)
+        return "[table rows]"
     manifest = manifest_for(tex)
     if not manifest:
         raise ValueError("Missing duet-paper.json for " + name)
     root = manifest.parent
-    target = (Path(tex).resolve().parent / name).resolve()
     key = target.relative_to(root).as_posix()
     spec = paper_data.parse_json(paper_data.local(manifest)).get(key)
     if not spec or not key.endswith(".tex"):
@@ -57,7 +61,7 @@ def table_rows(tex, name):
     return rows
 
 
-def packets(tex, selected=None, *, repeat=False, original=False):
+def packets(tex, selected=None, *, repeat=False, original=False, preview=False):
     """Deliver floats once per session. For cache keys include all cited evidence."""
     raw = Path(tex).read_text(encoding="utf-8")
     src = paper_claims.tex_text(raw)
@@ -78,7 +82,7 @@ def packets(tex, selected=None, *, repeat=False, original=False):
             raise ValueError("Each float needs a unique label")
         block = m[0]
         if m[1].startswith("table"):
-            block = re.sub(r"\\input\s*\{([^{}]+)\}", lambda hit: table_rows(tex, hit[1]), block)
+            block = re.sub(r"\\input\s*\{([^{}]+)\}", lambda hit: table_rows(tex, hit[1], preview), block)
         floats[labels[0]] = block
         # Count source lines without creating paragraph breaks inside a sentence.
         return "\f" + "\v" * m[0].count("\n")
@@ -285,7 +289,11 @@ def read(rows, report, resume=False, *, context=None):
                             doc[0].get_pixmap(dpi=180).save(name)
                         images.append(name)
                     prefix = (context or {}).get(i, "")
-                    message = (PROMPT + "\n" if i == 1 else "") + prefix + f"本轮段落\n{text}"
+                    message = prefix + f"本轮段落\n{text}"
+                    if i == 1:
+                        # Clarify the threshold without invalidating existing reads.
+                        message = (PROMPT + "\n“影响判断”指若有误会改变对贡献、方法有效性或适用范围的判断。"
+                                   "略过一般观察、次要说明和单纯复述图表的数值。\n" + message)
                     if images:
                         message += "\n本轮须用 read_file 查看图像 " + " ".join(images)
                     session, response = turn(proc, session, message, images)
@@ -336,20 +344,21 @@ def coverage(tex, rows, report, full=False):
 
 
 def run(tex, *, resume=False, full=False, preview=False):
+    if preview:
+        rows = list(packets(tex, preview=True))
+        if not rows:
+            raise ValueError("Empty manuscript")
+        for i, (line, text, labels, images) in enumerate(rows, 1):
+            for image in images:
+                if not image.is_file():
+                    raise ValueError(f"Missing image: {image}")
+            print(i, line, labels, *images, " ".join(text.split())[:66])
+        return
     rows, report = plan(tex)
     index, ids, old, missing = coverage(tex, rows, report, full)
-    if preview:
-        deliveries = iter(packets(tex, set(missing)))
-        for i, (line, text, _, _) in enumerate(rows):
-            labels, images = next(deliveries)[2:] if i in missing else ([], [])
-            print(i+1, line, "read" if i in missing else "reuse", labels, *images, " ".join(text.split())[:66])
-        return
     if missing:
         read_missing(tex, rows, report, index, ids, old, missing, resume, full)
-    errors = unregistered(tex, rows, ids, old)
-    if errors:
-        raise SystemExit("\n".join(errors))
-    print("All paragraphs covered and reader claims registered", index)
+    show_notes(tex, rows, ids, old, index)
 
 
 def read_missing(tex, rows, report, index, ids, old, missing, resume, full):
@@ -376,16 +385,19 @@ def read_missing(tex, rows, report, index, ids, old, missing, resume, full):
     print(f"Read {len(batch)}, reused {len(rows)-len(batch)}. Notes: {index}")
 
 
+def show_notes(tex, rows, ids, notes, index):
+    for note in unregistered(tex, rows, ids, notes):
+        print("[NOTE]", note)
+    print(f"[BLIND] {len(rows)} paragraphs covered. Inspect reader notes in {index}")
+
+
 def check(tex):
     try:
         rows, report = plan(tex)
         index, ids, notes, missing = coverage(tex, rows, report)
         if missing:
             return [f"[BLIND] {len(missing)} pending. Run python3 {Path(__file__)} {tex}"]
-        errors = unregistered(tex, rows, ids, notes)
-        if errors:
-            return errors
-        print(f"[BLIND] {len(rows)} paragraphs covered. Inspect reader notes in {index}")
+        show_notes(tex, rows, ids, notes, index)
         return []
     except (ValueError, OSError, KeyError, TypeError) as e:
         return [f"[BLIND] {e}"]

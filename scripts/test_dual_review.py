@@ -1,4 +1,5 @@
 """Offline checks with temporary repositories and synthetic client responses."""
+import io
 import json
 import os
 from pathlib import Path
@@ -32,8 +33,8 @@ class ReviewTests(unittest.TestCase):
 
     @patch("dual_review.invoke", side_effect=response)
     def test_cache_and_snapshot(self, invoke):
-        review.staged()
-        review.staged()
+        review.main([])
+        review.main([])
         self.assertEqual(invoke.call_count, 2)
         self.assertEqual({call.args[0] for call in invoke.call_args_list}, {"codex", "gemini"})
         self.assertEqual(len({call.args[1] for call in invoke.call_args_list}), 1)
@@ -51,6 +52,90 @@ class ReviewTests(unittest.TestCase):
             "from pathlib import Path; assert Path('file').read_text(encoding='utf-8') == 'before'"]])
         with self.assertRaises(subprocess.CalledProcessError):
             review.check_snapshot(self.tree, [[sys.executable, "-c", "raise SystemExit(1)"]])
+
+    @patch("dual_review.invoke", side_effect=response)
+    def test_brief_reuse_separate_from_git(self, invoke):
+        with patch.object(Path, "home", return_value=Path.cwd()):
+            brief = Path("proposal.md")
+            brief.write_text("one", encoding="utf-8")
+            review.main(["--brief", str(brief)])
+            brief.write_text("one\n", encoding="utf-8")
+            review.main(["--brief", str(brief)])
+            self.assertEqual(invoke.call_count, 2)
+            brief.write_text("two", encoding="utf-8")
+            review.main(["--brief", str(brief)])
+            self.assertEqual(invoke.call_count, 4)
+            review.main([])
+            review.main(["--fresh"])
+            self.assertEqual(invoke.call_count, 8)
+            review.staged(summary="changed premise")
+            self.assertEqual(invoke.call_count, 10)
+
+    @patch("dual_review.invoke")
+    def test_only_recheck_reads_both_first_reports_and_decisions(self, invoke):
+        with patch.object(Path, "home", return_value=Path.cwd()):
+            Path("plan.md").write_text("proposal", encoding="utf-8")
+            for args, target, folder in [([], "+before", ".git/dual-review"),
+                                         (["--brief", "plan.md"], "proposal", ".cache/scholar-duet/briefs")]:
+                invoke.side_effect = lambda name, *args: dict(response(name, "", 1),
+                    report=f"{name} first objection\n{review.FAIL}")
+                with self.assertRaises(SystemExit):
+                    review.main(args)
+                path = next(Path(folder).glob("*.json"))
+                self.assertIn("全面审查", invoke.call_args.args[1])
+                invoke.side_effect = response
+                for flags in (["--fixes", str(path), "-"], ["--final"]):
+                    invoke.reset_mock()
+                    with patch("sys.stdin", io.StringIO("lead decision and test")):
+                        review.main(args + flags)
+                    self.assertEqual(invoke.call_count, 2)
+                    for call in invoke.call_args_list:
+                        prompt = call.args[1]
+                        self.assertIn(target, prompt)
+                        self.assertIn("修复复核" if "--fixes" in flags else "独立终审", prompt)
+                        for note in ("codex first objection", "gemini first objection", "lead decision and test"):
+                            self.assertEqual(note in prompt, "--fixes" in flags)
+                review.main(args)
+                self.assertEqual(invoke.call_count, 2)  # Reuse the final PASS.
+
+    @patch("dual_review.invoke")
+    def test_reject_missing_or_misplaced_fix_notes(self, invoke):
+        for flags in (["--fixes", "r", "-"], ["--fixes", "r", "-", "--final"], ["--fixes", "r", "-", "--brief", "-"]):
+            with patch("sys.stdin", io.StringIO("")), patch("sys.stderr", io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    review.main(flags)
+        invoke.assert_not_called()
+
+    @patch("dual_review.invoke")
+    def test_lead_can_resolve_a_split_on_this_tree_only(self, invoke):
+        invoke.side_effect = lambda name, *args: dict(response(name, "", 1),
+            report=review.PASS if name == "codex" else review.FAIL)
+        with self.assertRaises(SystemExit):
+            review.main([])
+        path = next(Path(".git/dual-review").glob("*.json"))
+        reports = json.loads(path.read_text())["reports"]
+        with self.assertRaises(SystemExit):
+            review.main(["--accept", str(path), " "])
+        with self.assertRaises(SystemExit):
+            review.staged()
+        review.main(["--accept", str(path), "The test verifies the denominator is positive."])
+        review.staged()
+        self.assertEqual(reports, json.loads(path.read_text())["reports"])
+        self.assertEqual(invoke.call_count, 2)
+        Path("file").write_text("changed", encoding="utf-8")
+        review.git("add", "file")
+        with self.assertRaises(SystemExit):
+            review.main([])
+        self.assertEqual(invoke.call_count, 4)
+
+    def test_lead_cannot_replace_a_missing_report_or_two_failures(self):
+        path = Path(".git/dual-review/test.json")
+        rows = {n: dict(response(n, "", 1), report=review.FAIL) for n in review.MODELS}
+        for pair in (rows, {"codex": response("codex", "", 1)}):
+            review.store(path, dict(reports=pair))
+            with self.assertRaises(SystemExit):
+                review.main(["--accept", str(path), "checked"])
+            self.assertFalse(review.approved(dict(reports=pair, reason="checked"), path))
 
     @patch("dual_review.invoke", side_effect=response)
     def test_subdirectory_covers_whole_tree(self, invoke):
@@ -79,7 +164,7 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(len({call.args[3] for call in invoke.call_args_list}), 2)
 
     @patch("dual_review.check_snapshot")
-    @patch("dual_review.review", side_effect=SystemExit("review failed"))
+    @patch("dual_review.records_for", side_effect=SystemExit("review failed"))
     def test_no_execution_before_approval(self, check, snapshot):
         oid = review.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                          "commit-tree", self.tree, "-m", "fixture")
@@ -131,6 +216,12 @@ class ReviewTests(unittest.TestCase):
         Path("res.json").write_text("[]", encoding="utf-8")
         review.check_paper(correct)
 
+    def test_model_change_preserves_old_verdict_but_checks_live_calls(self):
+        pair = {n: response(n, "", 1) for n in review.MODELS}
+        with patch.dict(review.MODELS, codex="gpt-other"):
+            self.assertTrue(review.passed(pair))
+            self.assertFalse(review.valid_reports(pair, current=True))
+
     def test_invalid_pair(self):
         for invalid in (dict(model="wrong"), dict(session="codex-fresh"), dict(session=""),
                         dict(report=review.FAIL), dict(report="")):
@@ -142,9 +233,44 @@ class ReviewTests(unittest.TestCase):
     def test_unavailable(self, invoke):
         with self.assertRaises(SystemExit):
             review.staged()
-        self.assertFalse(list(Path(".git/dual-review").glob("*.json")))
+        with self.assertRaises(SystemExit):
+            review.check_record(review.base_tree(), self.tree)
+        self.assertEqual(invoke.call_count, 2)
 
-    @patch("dual_review.review")
+    @patch("dual_review.invoke")
+    def test_hook_only_warns_without_a_record_and_blocks_unresolved_reviews(self, invoke):
+        oid = review.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                         "commit-tree", self.tree, "-m", "fixture")
+        with patch("sys.stdout", new_callable=io.StringIO) as output:
+            review.check_push([oid], {oid})
+            self.assertIn("无对应双审记录", output.getvalue())
+        invoke.assert_not_called()
+        invoke.side_effect = lambda name, *args: dict(response(name, "", 1),
+            report=review.PASS if name == "gemini" else review.FAIL)
+        with self.assertRaises(SystemExit):
+            review.main([])
+        with self.assertRaises(SystemExit):
+            review.check_push([oid], {oid})
+        path = next(Path(".git/dual-review").glob("*.json"))
+        review.main(["--accept", str(path), "Verified the data"])
+        review.check_push([oid], {oid})
+        self.assertEqual(invoke.call_count, 2)
+
+    @patch("dual_review.invoke")
+    def test_interrupted_recheck_preserves_original_report(self, invoke):
+        invoke.side_effect = lambda name, *args: dict(response(name, "", 1), report=review.FAIL)
+        with self.assertRaises(SystemExit):
+            review.main([])
+        path = next(Path(".git/dual-review").glob("*.json"))
+        first = path.read_bytes()
+        invoke.side_effect = FileNotFoundError("offline")
+        with patch("sys.stdin", io.StringIO("retest")), self.assertRaises(SystemExit):
+            review.main(["--fixes", str(path), "-"])
+        self.assertEqual(next(path.parent.glob("prior-*.json")).read_bytes(), first)
+        with self.assertRaises(SystemExit):
+            review.check_record(review.base_tree(), self.tree)
+
+    @patch("dual_review.records_for")
     def test_merge_checks_both_real_parents(self, check):
         def commit(tree, *parents):
             return review.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
@@ -157,7 +283,46 @@ class ReviewTests(unittest.TestCase):
         review.check_push([merge], {merge})
         self.assertEqual([c.args for c in check.call_args_list], [(self.tree, self.tree), (empty, self.tree)])
 
-    @patch("dual_review.review")
+    @patch("dual_review.invoke")
+    def test_reviewed_fix_supersedes_failure_only_for_matching_files(self, invoke):
+        def commit():
+            parent = review.git("rev-parse", "--revs-only", "HEAD")
+            oid = review.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                             "commit-tree", review.git("write-tree"), "-m", "fixture",
+                             *(["-p", parent] if parent else []))
+            review.git("update-ref", "HEAD", oid)
+            return oid
+        invoke.side_effect = lambda n, *args: dict(response(n, "", 1), report=review.FAIL)
+        with self.assertRaises(SystemExit):
+            review.staged()
+        failed = commit()
+        Path("notes").write_text("unrelated")
+        review.git("add", "notes")
+        invoke.side_effect = response
+        review.staged()
+        notes = commit()
+        with self.assertRaisesRegex(SystemExit, "未通过"):
+            review.check_push([failed, notes], {notes})
+        Path("file").write_text("fixed")
+        review.git("add", "file")
+        review.staged()
+        fixed = commit()
+        review.check_push([failed, notes, fixed], {fixed})
+        with self.assertRaisesRegex(SystemExit, "未通过"):
+            review.check_push([failed, notes, fixed], {notes, fixed})
+        self.assertEqual(invoke.call_count, 6)
+
+    def test_select_registered_sources_and_renames(self):
+        spec = {"$claims": {"gain": {"file": "draft.tex", "evidence": ["scores.json"]}}}
+        Path(paper_data.MANIFEST).write_text(json.dumps(spec))
+        review.git("add", paper_data.MANIFEST)
+        before = review.git("write-tree")
+        self.assertTrue(review.paper_changed(before, {"scores.json"}))
+        self.assertFalse(review.paper_changed(before, {"notes.md"}))
+        review.git("mv", "file", "new")
+        self.assertEqual(review.changed_paths(before, review.git("write-tree")), {"file", "new"})
+
+    @patch("dual_review.check_record")
     def test_new_branch_ignores_stale_remote(self, check):
         oid = review.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid",
                          "commit-tree", self.tree, "-m", "fixture")

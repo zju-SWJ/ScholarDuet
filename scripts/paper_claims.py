@@ -1,4 +1,5 @@
 """Bind a registered passage to its evidence. Git checks receipts, never project code."""
+from functools import cache
 import hashlib
 import json
 from pathlib import Path
@@ -67,7 +68,7 @@ def evidence_paths(spec):
 
 def packet(name, spec, read):
     doc, quote, paths = spec["file"], spec["quote"], evidence_paths(spec)
-    if set(spec) - {"file", "quote", "evidence", "check", "literature"}:
+    if set(spec) - {"file", "quote", "evidence", "check", "literature", "scope"}:
         raise ValueError("unknown claim field")
     for path in [doc, *paths] + ([spec["check"]] if "check" in spec else []):
         if not path or Path(path).is_absolute() or ".." in Path(path).parts:
@@ -77,6 +78,15 @@ def packet(name, spec, read):
         source = tex_text(source)
     item = dict(name=name, file=doc, quote=quote, paragraph=passage(source, quote),
                 evidence={path: read(path) for path in paths})
+    # A self-contained fact may opt out of surrounding prose. Keep existing
+    # checkers bound to the whole paragraph, including any displayed names.
+    if "scope" in spec:
+        if spec["scope"] != "quote" or "check" not in spec:
+            raise ValueError("scope must be quote and requires a numeric check")
+        phrase = " ".join(quote.split())
+        if not re.search(r"(?<!\w)" + re.escape(phrase) + r"(?!\w)", item["paragraph"]):
+            raise ValueError("quote must not cut through a word")
+        item["paragraph"] = phrase
     if Path(doc).suffix.lower() == ".tex":
         start = body_start(source)
         preamble = source[:start.start()] if start else source
@@ -88,25 +98,26 @@ def packet(name, spec, read):
     return item
 
 
-def check(claims, read, *, verify=False, review=False):
-    """Only explicit local requests may run trusted checkers or contact reviewers."""
-    import dual_review
-
+def check(claims, read, *, verify=False):
+    """Verify deterministic claims locally. Return evidence for the overall paper review."""
     if not isinstance(claims, dict):
         raise SystemExit("[claims] expected a mapping of claim IDs to specifications")
     pending = []
+    interpretive = []
+    read = cache(read)
     for name, spec in claims.items():
         try:
             item = packet(name, spec, read)
             script = spec.get("check")
-            code = read(script) if script else None
+            if "check" not in spec:
+                interpretive.append(item)
+                continue
+            code = read(script)
             payload = json.dumps([item, script, code], ensure_ascii=False)
             key = hashlib.sha256(payload.encode()).hexdigest()
             receipt = Path.home() / ".cache/scholar-duet/claims" / (key + ".json")
             record = json.loads(receipt.read_text(encoding="utf-8")) if receipt.exists() else {}
-            valid = record.get("key") == key and (
-                record.get("checked") is True if script else dual_review.passed(record.get("reports")))
-            if script and verify:
+            if verify:
                 # Recheck even cached results. A failed rerun must invalidate its receipt.
                 receipt.unlink(missing_ok=True)
                 with tempfile.TemporaryDirectory() as tmp:
@@ -118,29 +129,17 @@ def check(claims, read, *, verify=False, review=False):
                         raise ValueError(f"{script} exited without confirmation") from exc
                     if confirmed is not True:
                         raise ValueError(f"{script} did not confirm the claim")
-                record = dict(key=key, checked=True)
-            elif not script and review and not valid:
-                material = ("核对所引主张在该段语境下是否有充分证据，检查比较范围、数字、方向和解释。"
-                            "证据不支持或不足时判 FAIL。\n")
-                if "literature" in item:
-                    material += ("文献记录是转述。检查是否夸大差异、用未报告推断做不到，或用未核实的代码支持实现结论。"
-                                 "只按附带证据判断，不声称已独立查阅原文。\n")
-                material += json.dumps(item, ensure_ascii=False)
-                reports = dual_review.pair(material, 600)
-                if not dual_review.passed(reports):
-                    raise ValueError("incomplete review")
-                record = dict(key=key, reports=reports)
-            elif not valid:
-                flag = "--verify-claims" if script else "--review-claims"
-                pending.append(f"{name} ({item['file']}): run paper_data.py {flag}")
-                continue
+                receipt.parent.mkdir(parents=True, exist_ok=True)
+                receipt.write_text(json.dumps(dict(key=key, checked=True)), encoding="utf-8")
+                print(f"[claims] OK {name}")
+            elif record.get("key") != key or record.get("checked") is not True:
+                pending.append(f"{name} ({item['file']}): run paper_data.py --verify-claims")
             else:
                 print(f"[claims] current {name}")
-                continue
-            receipt.parent.mkdir(parents=True, exist_ok=True)
-            receipt.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-            print(f"[claims] OK {name}")
         except Exception as exc:
             raise SystemExit(f"[claims] {name}: {exc or type(exc).__name__}") from exc
     if pending:
         raise SystemExit("[claims] unverified or changed evidence:\n" + "\n".join(pending))
+    if interpretive:
+        print(f"[claims] {len(interpretive)} 处解释性结论已定位，内容随论文整体复核")
+    return interpretive

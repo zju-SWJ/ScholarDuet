@@ -10,7 +10,8 @@
     },
     "accuracy-gap": {
       "file": "main.tex",
-      "quote": "Under the stated rule, Baseline leads Proposed by 2 percentage points.",
+      "scope": "quote",
+      "quote": "Baseline leads Proposed by 2 percentage points.",
       "evidence": ["results.json"],
       "check": "check_gap.py"
     }

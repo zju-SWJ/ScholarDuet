@@ -13,7 +13,7 @@ python3 -m unittest discover -s scripts
 | --- | --- |
 | 从 JSON 制表、预览段落、检查已有盲读记录 | 无 |
 | 正式逐段盲读 | 已登录的 Antigravity CLI（`agy`），带图片另需 PyMuPDF |
-| 独立双审、推送检查 | 已登录的 Codex CLI（`codex`）和 Antigravity CLI（`agy`） |
+| 独立双审 | 已登录的 Codex CLI（`codex`）和 Antigravity CLI（`agy`） |
 | 双栏实排段长、PDF 文本比对 | 支持段落 Hook 的 LaTeX，默认 pdfLaTeX，`--compare-pdf` 还需 Poppler 的 `pdftotext` |
 | PDF 留白定位 | PyMuPDF，可在虚拟环境运行 `python3 -m pip install pymupdf` |
 
@@ -46,29 +46,24 @@ echo '评测规定解析失败计错。100 题中解析成功 90 题，答对 68
 
 应看到两份带模型名和会话 ID 的独立报告。默认型号见 [dual_review.py](../scripts/dual_review.py)。按账号可用型号设置 `REVIEW_GPT_MODEL`（以 `gpt-` 开头）和 `REVIEW_AGY_MODEL`（以 `gemini-` 开头），客户端回报的型号须与设置完全一致。脚本依赖 Codex 的会话头和 agy 的 stream-json 输出。若无法核实会话，先检查登录、型号和 CLI 版本。
 
-- 方案或实验设计用 `python3 "$DUET/dual_review.py" --brief proposal.md`，只审传入的文本。
-- 代码、论文等改动在项目根目录先看 `git diff --cached`，再运行 `python3 "$DUET/dual_review.py"`。默认审相对 HEAD 的暂存差异，大差异会写入各自临时目录。涉及 `.githooks/` 时附上双审模块供核验接口。二进制文件内容另行验收。非空差异通过后，报告存入 Git 目录的 `dual-review/`。
+- 重大方向定稿前用 `python3 "$DUET/dual_review.py" --brief proposal.md`。正式实验前把方案、公式、相关代码和自验结果合为同一份材料送审。也可用 `--brief -` 从标准输入读取。相同文本复用本机报告（`~/.cache/scholar-duet/briefs/`）。
+- 在仓库根目录运行 `python3 "$DUET/dual_review.py"` 审相对 HEAD 的暂存差异，先核对 `git diff --cached`。涉及 `.githooks/` 时附上共享模块。投稿或公开前加 [`--paper paper/main.tex`](paper.md#主张校验) 审暂存版全文及依据。大材料写入各自临时目录，二进制版面另行验收。报告在 Git 目录的 `dual-review/`。
+- 各入口遵循[双审规则](review.md)。意见不一时，主 Agent 能排除异议就按提示运行 `python3 "$DUET/dual_review.py" --accept 报告路径 "核实依据"`，再运行不带复审参数的原检查。保留两份原报告，决定只随该版本复用。
+- 需要复审时，第二轮加 `--fixes 首轮报告路径 -`，脚本取出两份首轮原文，主 Agent 从标准输入补充取舍与验证结果。两位审阅者都看到这三部分。第三轮加 `--final` 只审最终材料。两者都另开会话。论文按实际送审的稿件、解释性结论及其依据复用，其他文件改动不触发重审。更换默认型号不会作废已核实的报告。`--fresh` 可强制重审。
 
 ## 项目规则
 
-只在需要主动双审的科研仓库启用。两个客户端可以共用项目根目录的 `AGENTS.md`。先用前面的 `duet_link` 给共享脚本建一个本地入口，已有其他同名目录时保留原目录，改用实际脚本路径。
+[SKILL.md](../SKILL.md) 是按任务启用的入口。[双审规则](review.md) 只供科研项目引用。在目标仓库的 `AGENTS.md` 中加入下面这行。安装位置不同时，替换为实际路径。
 
-```sh
-duet_link "$DUET" "$HOME/.agents/skills/_shared"
-test "$HOME/.agents/skills/_shared" -ef "$DUET"
-```
+> 本仓启用 ScholarDuet。双审时机和通过条件沿用 `~/.agents/skills/scholar-duet/references/review.md`。
 
-确认路径正确后，在目标仓库的 `AGENTS.md` 中加入这一段，保留项目已有要求。
-
-> 本仓启用 ScholarDuet。重要方案定稿、正式实验开跑和成批交付前，按 `~/.agents/skills/_shared/AGENTS.md` 主动发起 Codex 与 Gemini 独立双审。
-
-[共享规则](../scripts/AGENTS.md)说明审阅者、触发时机和命令。只在本机共享脚本不会让其他仓库启用双审。新开会话核对项目规则，参见 [Codex 指令](https://developers.openai.com/codex/guides/agents-md/) 和 [Antigravity 规则](https://antigravity.google/docs/rules/)。
+已有 Hook 通过 `~/.agents/skills/_shared` 加载脚本时，保留该链接。新开会话核对项目规则，参见 [Codex 指令](https://developers.openai.com/codex/guides/agents-md/) 和 [Antigravity 规则](https://antigravity.google/docs/rules/)。
 
 旧版若把 `~/.codex/AGENTS.md` 或 `~/.gemini/GEMINI.md` 链接到了共享规则，先在需要的项目接好入口，再核对并移除对应软链接，恢复原有个人文件。普通文件只移除先前手工加入的段落。保留仍被项目或 Hook 使用的 `_shared`。
 
 ## 接入推送检查
 
-**开启前先核对历史范围。** 未命中缓存的提交差异会发送给两个客户端，包括已删除的行。首次推向空远端时可能逐个审完整个历史，耗时和额度随提交数增加。只在允许共享这些历史的仓库启用。
+Hook 只核验本地记录和项目检查，不把提交发给模型。无对应报告只提示，未解决的审查问题或项目检查失败会拦截。后续通过的整稿审查可替代同一稿件的旧结果，差异审查则须覆盖原先未通过的全部文件。重要节点由主 Agent 主动送审。
 
 在目标仓库根目录查看 `git config --show-origin --get core.hooksPath` 和 `.git/hooks/`。**仅当没有自定义 Hook 时**，运行下面两行。第二行用空输入验证 Git 能调起入口，不推送。
 
@@ -77,7 +72,7 @@ git config --local core.hooksPath "$DUET"
 git hook run pre-push -- origin . < /dev/null
 ```
 
-**已有 Hook** 就保留原入口。下面以 Python 为例，按上面的默认路径安装 Skill 后，可在原 `pre-push` 中加入双审。已有检查共用同一份 `lines`，测试命令换成项目自己的。
+**已有 Hook** 就保留原入口。下面以 Python 为例，按上面的默认路径安装 Skill 后，可在原 `pre-push` 中加入本地核验。已有检查共用同一份 `lines`，测试命令换成项目自己的。
 
 ```python
 import sys
@@ -91,9 +86,7 @@ updates = dual_review.outgoing(sys.argv[2], lines)
 dual_review.check_push(*updates, commands=[["python3", "-m", "unittest", "discover"]])
 ```
 
-通用 Hook 对推送目标重算 [duet-paper.json 登记的图表数据](paper.md)，核对[历史回查](paper.md#历史实验回查)和[主张凭证](paper.md#主张校验)，再按实际推送范围检查提交。版本和审查策略都匹配时可复用双审记录。项目传入的 `commands` 会在推送版本的临时快照上执行。检查失败就阻止本地推送。
-
-Git 只知道什么时候推送。方案定稿、实验开跑要靠主 Agent 主动发起双审。论文数字和图表仍要用项目数据与最终渲染件核验。
+通用 Hook 对推送目标重算[登记的图表数据](paper.md)，核对[历史回查](paper.md#历史实验回查)、[主张校验](paper.md#主张校验)和实际提交对应的审查记录。项目传入的 `commands` 在推送版本的临时快照上执行。
 
 ## 停用
 
