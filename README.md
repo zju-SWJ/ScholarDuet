@@ -41,7 +41,7 @@ sh examples/demo.sh
 | 让 Agent 从研究方向出发，主动找问题、查证据 | [安装 Skill](references/setup.md#安装-skill)。Agent 从 [SKILL.md](SKILL.md) 进入，按需读详细说明 |
 | 推敲研究选题、实验结论或审稿回复 | [科研判断](SKILL.md#什么值得做)和[实验证据](SKILL.md#从实验里能知道什么) |
 | 判断已有工作做到了什么、与自己的方法差在哪里 | [文献分工](references/paper.md#文献分工)。换对话先查项目阅读记录，按需分派精读或补读 |
-| 从官方来源导入参考文献，检查条目是否被改动 | [BibTeX](references/paper.md#bibtex) |
+| 从官方来源导入参考文献，统一引用键并同步正文 | [BibTeX](references/paper.md#bibtex)。自动生成 `jeong2026streamlined` 形式的键，离线核对条目 |
 | 修正实验缺陷后，查哪些旧结果也可能有问题 | [历史实验回查](references/paper.md#历史实验回查)。搜索重复实现，复算存档，核对受影响的图表和主张 |
 | 撰写完整初稿 | 默认[独立构思多个方案、匿名比较、通读成稿](SKILL.md#完整初稿)，由主笔取舍并统一写作 |
 | 日常改稿，安排正文和附录 | [写作与改稿](references/paper.md#写作与改稿) |

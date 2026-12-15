@@ -64,7 +64,7 @@ JSON
 
 ## BibTeX
 
-先查出版方或会议记录，优先传正式版 DOI 或官方导出链接。确认尚无正式版时才用 arXiv。按项目授权，在项目根目录运行 [check_bib.py](../scripts/check_bib.py)，正文使用脚本返回的引用键。不同来源与已导入条目撞键时，脚本只给新键加编号，原键保存在注释里，所有文献字段原样保留。
+先查出版方或会议记录，优先传正式版 DOI 或官方导出链接。确认尚无正式版时才用 arXiv。按项目授权，在项目根目录运行 [check_bib.py](../scripts/check_bib.py)，正文使用脚本返回的引用键。引用键取第一作者姓、年份和标题首个有效词，跳过 a、an、the，转为小写字母和数字，如 `jeong2026streamlined`。同一文件中撞键时只给新键追加 `a`、`b`，到 `z` 后用 `aa`。导入时若换键，把原键写入注释，文献字段原样保留。
 
 ```sh
 python3 "$DUET/check_bib.py" add paper/refs.bib 10.1103/PhysRevLett.116.061102
@@ -74,6 +74,22 @@ python3 "$DUET/check_bib.py"
 来源支持 DOI、PMLR 论文页、ACL Anthology 或 NeurIPS 的 `.bib` 链接、OpenReview 论坛链接及 arXiv 编号。arXiv 明示出版 DOI 时自动改取正式版，有期刊引用却无 DOI 时需另找出版来源。arXiv 元数据可能不全。取不到官方条目时保留缺口，不能让模型补写。
 
 导入会附来源注释，自动在 `duet-paper.json` 的 `$bib` 中记录指纹。已有内容原样保留，只记录初始状态，不追认来源。两个文件一起纳入版本控制。日常检查、`paper_data.py`、暂存双审和已接入的推送检查都离线核对，条目或出处改动会被拦下。只比较导入时的版本，文献是否支持论断仍按[文献分工](#文献分工)核实。
+
+同一文件中来源、DOI 或 arXiv ID 相同的文献，直接返回已有键。若命中多条，先核对版本。仅首作者姓和标题一致会提示疑似重复，不自动合并。
+
+### 统一旧稿引用键
+
+在项目根目录指定论文范围。默认只预览，确认映射和涉及的文件后加 `--apply`。不指定 `--tex-dir` 时递归扫描整个项目。
+
+```sh
+python3 "$DUET/check_bib.py" clean paper/refs.bib --tex-dir paper
+python3 "$DUET/check_bib.py" clean paper/refs.bib --tex-dir paper --apply
+python3 "$DUET/check_bib.py"
+```
+
+清洗离线进行，保留字段和已有规范键。无法从字面字段提取姓氏、年份或标题时保留旧键。遇到重复键或受影响的 `crossref` 等字段会停止。写入前先核对已有指纹，写入时同步更新 `$bib` 和受影响的 `$claims` 原句。旧条目只登记指纹，不追认来源。需要重新核验的计算类结论按[主张校验](#主张校验)复算。
+
+脚本替换 `.tex` 中 `\cite`、`\citep`、`\citet`、`\nocite`、`\parencite` 等常用命令的直接引用，跳过隐藏目录和 `*.orig.tex`。自定义宏、动态拼接的键和范围外的文件另查。重新编译文献和论文，检查未定义引用。部分样式用键排序，同作者同年份的文献编号和年份后缀可能变化。
 
 ## 写作与改稿
 
