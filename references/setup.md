@@ -46,10 +46,12 @@ echo '评测规定解析失败计错。100 题中解析成功 90 题，答对 68
 
 应看到两份带模型名和会话 ID 的独立报告。默认型号见 [dual_review.py](../scripts/dual_review.py)。按账号可用型号设置 `REVIEW_GPT_MODEL`（以 `gpt-` 开头）和 `REVIEW_AGY_MODEL`（以 `gemini-` 开头），客户端回报的型号须与设置完全一致。脚本依赖 Codex 的会话头和 agy 的 stream-json 输出。若无法核实会话，先检查登录、型号和 CLI 版本。
 
-- 重大方向定稿前用 `python3 "$DUET/dual_review.py" --brief proposal.md`。正式实验前把方案、公式、相关代码和自验结果合为同一份材料送审。也可用 `--brief -` 从标准输入读取。相同文本复用本机报告（`~/.cache/scholar-duet/briefs/`）。
-- 在仓库根目录运行 `python3 "$DUET/dual_review.py"` 审相对 HEAD 的暂存差异，先核对 `git diff --cached`。涉及 `.githooks/` 时附上共享模块。投稿或公开前加 [`--paper paper/main.tex`](paper.md#主张校验) 审暂存版全文及依据。大材料写入各自临时目录，二进制版面另行验收。报告在 Git 目录的 `dual-review/`。
-- 各入口遵循[双审规则](review.md)。意见不一时，主 Agent 能排除异议就按提示运行 `python3 "$DUET/dual_review.py" --accept 报告路径 "核实依据"`，再运行不带复审参数的原检查。保留两份原报告，决定只随该版本复用。
-- 需要复审时，第二轮加 `--fixes 首轮报告路径 -`，脚本取出两份首轮原文，主 Agent 从标准输入补充取舍与验证结果。两位审阅者都看到这三部分。第三轮加 `--final` 只审最终材料。两者都另开会话。论文按实际送审的稿件、解释性结论及其依据复用，其他文件改动不触发重审。更换默认型号不会作废已核实的报告。`--fresh` 可强制重审。
+送审时机、材料范围和放行条件见[双审规则](review.md)。
+
+- 方案或实验材料用 `python3 "$DUET/dual_review.py" --brief proposal.md`，或用 `--brief -` 读标准输入。相同文本复用 `~/.cache/scholar-duet/briefs/` 下的报告。
+- 在仓库根目录核对 `git diff --cached`，再运行 `python3 "$DUET/dual_review.py"` 审暂存差异。涉及 `.githooks/` 时附上共享模块。加 [`--paper paper/main.tex`](paper.md#主张校验) 审暂存版全文及依据。大材料写入各自临时目录，二进制版面另行验收。报告在 Git 目录的 `dual-review/`。
+- 按规则排除异议后，运行 `python3 "$DUET/dual_review.py" --accept 报告路径 "核实依据"`，再运行不带复审参数的原检查。决定只随该版本复用。
+- 复核修复加 `--fixes 首轮报告路径 -`，从标准输入补充取舍与验证结果。独立终审加 `--final`。论文按送审稿件、解释性结论及依据复用，其他文件改动或更换默认型号不影响复用。`--fresh` 可强制重审。
 
 ## 项目规则
 
